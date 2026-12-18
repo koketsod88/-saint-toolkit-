@@ -5,3 +5,5 @@ scans/
 *.json
 *.log
 .ZAP/
+__pycache__/
+*.py[cod]

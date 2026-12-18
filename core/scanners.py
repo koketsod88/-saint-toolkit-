@@ -6,7 +6,7 @@ def run_nmap_summary_scan(target_url):
     host = parsed.hostname or target_url
     print(f"[*] Executing concise Nmap port check on {host}...")
     try:
-        res = subprocess.run(["nmap", "-sS", "-F", host], capture_output=True, text=True, timeout=45)
+        res = subprocess.run(["nmap", "-sT -Pn", "-F", host], capture_output=True, text=True, timeout=45)
         output = res.stdout if res.stdout else res.stderr
         summary_lines = []
         for line in output.splitlines():
@@ -19,9 +19,9 @@ def run_nmap_summary_scan(target_url):
 def run_nmap_stealth_scan(target_url):
     parsed = urllib.parse.urlparse(target_url)
     host = parsed.hostname or target_url
-    print(f"[*] Executing Nmap Stealth SYN scan (-sS) on {host}...")
+    print(f"[*] Executing Nmap Stealth SYN scan (-sT -Pn) on {host}...")
     try:
-        res = subprocess.run(["nmap", "-sS", "-T3", "-F", host], capture_output=True, text=True, timeout=60)
+        res = subprocess.run(["nmap", "-sT -Pn", "-T3", "-F", host], capture_output=True, text=True, timeout=60)
         return res.stdout if res.stdout else f"Stealth scan completed with stderr:\n{res.stderr}"
     except FileNotFoundError:
         return "[-] Nmap is not installed or not found in container PATH."
