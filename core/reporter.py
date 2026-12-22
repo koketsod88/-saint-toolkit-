@@ -6,7 +6,110 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 
-def sync_and_generate_report(target_url, findings=None, filename="saint_executive_report.pdf"):
+def _bucket_findings(findings):
+    vulns, hardening, inventory = [], [], []
+    for f in findings:
+        status = (f.get("status") or "").strip().lower()
+        if status == "not observed":
+            continue
+        cat = (f.get("category") or "").lower()
+        sev = (f.get("severity") or "Info").lower()
+        if "tech-stack fingerprinting header" in cat or "missing http security headers" in cat:
+            hardening.append(f)
+        elif sev in ("critical", "high", "medium", "low"):
+            vulns.append(f)
+        else:
+            inventory.append(f)
+    return vulns, hardening, inventory
+
+
+def _format_evidence(f):
+    ev = f.get("evidence") or {}
+    if not ev:
+        return ""
+    parts = [f"probe={ev.get('probe', 'unknown')}"]
+    if "status_code" in ev:
+        parts.append(f"http={ev['status_code']}")
+    if ev.get("observed_at"):
+        parts.append(f"utc={ev['observed_at']}")
+    return "<br/><b>Evidence:</b> " + _xml_escape(" | ".join(parts))
+
+
+def _build_findings_table(title, rows, target_url, empty_note, cell_header_style, cell_style, section_heading):
+    elems = [Paragraph(title, section_heading)]
+    table_data = [[
+        Paragraph("Severity", cell_header_style),
+        Paragraph("Vulnerability & CVE", cell_header_style),
+        Paragraph("Endpoint / Context", cell_header_style),
+        Paragraph("Description & Remediation", cell_header_style),
+    ]]
+    table_styles = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a365d")),
+        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e0")),
+    ]
+
+    if not rows:
+        table_data.append([
+            Paragraph("<font color='#2f855a'><b>Clean</b></font>", cell_style),
+            Paragraph("None Identified<br/><b>N/A</b>", cell_style),
+            Paragraph(_xml_escape(str(target_url)), cell_style),
+            Paragraph(_xml_escape(empty_note), cell_style),
+        ])
+        table_styles.append(("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#f0fff4")))
+    else:
+        for idx, f in enumerate(rows, start=1):
+            sev = f.get("severity", "Info")
+            cat = f.get("category", "General Finding")
+            raw_cve = f.get("cve")
+            if not raw_cve or (raw_cve == "CVE-2023-38408" and "cookie" in cat.lower()):
+                cve = f.get("cwe") or ("CWE-614" if "cookie" in cat.lower() else "N/A")
+            else:
+                cve = raw_cve
+            endpoint = f.get("endpoint", target_url)
+            status = f.get("status", "Active")
+
+            if sev in ("Critical", "High"):
+                sev_color = "#9b2c2c"
+                row_bg = colors.HexColor("#fff5f5")
+            elif sev == "Medium":
+                sev_color = "#c05621"
+                row_bg = colors.HexColor("#fffaf0")
+            elif sev == "Low":
+                sev_color = "#b7791f"
+                row_bg = colors.HexColor("#fffff0")
+            else:
+                sev_color = "#2b6cb0"
+                row_bg = colors.HexColor("#f7fafc")
+
+            table_styles.append(("BACKGROUND", (0, idx), (-1, idx), row_bg))
+
+            sev_p = Paragraph(f"<font color='{sev_color}'><b>{_xml_escape(str(sev))}</b></font>", cell_style)
+            vuln_p = Paragraph(f"{_xml_escape(str(cat))}<br/><b>{_xml_escape(str(cve))}</b>", cell_style)
+            ep_p = Paragraph(_xml_escape(str(endpoint)), cell_style)
+
+            impact_txt = _xml_escape(str(f.get("impact") or "Scoped check telemetry; no confirmed exploitability."))
+            rem_txt = _xml_escape(str(f.get("remediation") or "Validate controls and apply endpoint-specific hardening."))
+            ev_line = _format_evidence(f)
+            desc_p = Paragraph(
+                f"<b>Status:</b> {_xml_escape(str(status))}<br/>"
+                f"<b>Impact:</b> {impact_txt}<br/>"
+                f"<b>Remediation:</b> {rem_txt}{ev_line}",
+                cell_style,
+            )
+            table_data.append([sev_p, vuln_p, ep_p, desc_p])
+
+    tbl = Table(table_data, colWidths=[58, 125, 130, 215], repeatRows=1)
+    tbl.setStyle(TableStyle(table_styles))
+    elems.append(tbl)
+    elems.append(Spacer(1, 10))
+    return elems
+
+
+def sync_and_generate_report(target_url, findings=None, filename="saint_executive_report.pdf", risk_score=None, risk_rating=None, ai_brief=None):
     if findings is None:
         findings = []
 
@@ -53,17 +156,28 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
     )
     story.append(Paragraph(summary_text, body_style))
 
+    crit_count = sum(1 for f in findings if f.get("severity") == "Critical")
     high_count = sum(1 for f in findings if f.get("severity") == "High")
     med_count = sum(1 for f in findings if f.get("severity") == "Medium")
-    risk_score = min(10.0, float(high_count * 3.5 + med_count * 1.5))
-    risk_rating = (
-            "HIGH" if (high_count > 0 or risk_score >= 7.5)
-            else "MEDIUM" if (med_count > 0 or risk_score >= 4.0)
+    low_count = sum(1 for f in findings if f.get("severity") == "Low")
+    if risk_score is None:
+        risk_score = round(min(10.0, float(crit_count * 4.0 + high_count * 3.0 + med_count * 1.5 + low_count * 0.5)), 1)
+    else:
+        risk_score = round(float(risk_score), 1)
+    if risk_rating is None:
+        risk_rating = (
+            "CRITICAL" if (crit_count > 0 or risk_score >= 8.0)
+            else "HIGH" if (high_count > 0 or risk_score >= 6.0)
+            else "MEDIUM" if (med_count > 0 or risk_score >= 3.0)
             else "LOW" if risk_score > 0 else "INFO"
         )
 
     score_box_data = [[
-        Paragraph(f"<b>Overall Risk Score: {risk_score}/10.0 ({risk_rating})</b><br/>High Findings: {high_count} | Medium Findings: {med_count}", cell_style)
+        Paragraph(
+            f"<b>Overall Risk Score: {risk_score}/10.0 ({risk_rating})</b><br/>"
+            f"Critical: {crit_count} | High: {high_count} | Medium: {med_count} | Low: {low_count}",
+            cell_style,
+        )
     ]]
     score_table = Table(score_box_data, colWidths=[550])
     score_table.setStyle(TableStyle([
@@ -73,64 +187,53 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
     ]))
     story.append(score_table)
     story.append(Spacer(1, 8))
+    if ai_brief:
+        brief_html = _xml_escape(str(ai_brief)).replace("\n", "<br/>")
+        brief_table = Table(
+            [[Paragraph(f"<b>AI Executive Brief (Local Redacted Telemetry)</b><br/>{brief_html}", cell_style)]],
+            colWidths=[550],
+        )
+        brief_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f7fafc")),
+            ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#4a5568")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.append(brief_table)
+        story.append(Spacer(1, 8))
 
-    # 3. Detailed Vulnerability Findings Matrix with Color Coding
-    story.append(Paragraph("Vulnerability Findings, CVE Mapping & Remediation", section_heading))
-    
-    table_data = [[
-        Paragraph("Severity", cell_header_style),
-        Paragraph("Vulnerability & CVE", cell_header_style),
-        Paragraph("Endpoint / Context", cell_header_style),
-        Paragraph("Description & Remediation", cell_header_style)
-    ]]
-    
-    table_styles = [
-        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1a365d')),
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-        ('TOPPADDING', (0, 0), (-1, -1), 5),
-        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e0')),
-    ]
+    # 3. Three-Table Executive Findings Layout
+    vulns, hardening, inventory = _bucket_findings(findings)
 
-    for idx, f in enumerate(findings, start=1):
-        sev = f.get("severity", "Medium")
-        cat = f.get("category", "General Finding")
-        raw_cve = f.get("cve")
-        if not raw_cve or (raw_cve == "CVE-2023-38408" and "cookie" in cat.lower()):
-            cve = f.get("cwe") or ("CWE-614" if "cookie" in cat.lower() else "N/A")
-        else:
-            cve = raw_cve
-        endpoint = f.get("endpoint", target_url)
-        status = f.get("status", "Active")
-        
-        # Severity badge styling & row background
-        if sev == "High":
-            sev_color = "#9b2c2c" # Dark Red
-            row_bg = colors.HexColor('#fff5f5')
-        elif sev == "Medium":
-            sev_color = "#c05621" # Dark Orange
-            row_bg = colors.HexColor('#fffaf0')
-        else:
-            sev_color = "#2b6cb0" # Blue
-            row_bg = colors.HexColor('#f7fafc')
+    story.extend(_build_findings_table(
+        "1. Verified Vulnerabilities",
+        vulns,
+        target_url,
+        "No confirmed exploitable vulnerabilities identified within the scoped assessment.",
+        cell_header_style,
+        cell_style,
+        section_heading,
+    ))
+    story.extend(_build_findings_table(
+        "2. Hardening & AI-Recon Exposure",
+        hardening,
+        target_url,
+        "No stack-fingerprinting headers or missing security header baselines detected.",
+        cell_header_style,
+        cell_style,
+        section_heading,
+    ))
+    story.extend(_build_findings_table(
+        "3. Attack Surface & Clean Perimeter Inventory",
+        inventory,
+        target_url,
+        "No additional perimeter inventory records captured.",
+        cell_header_style,
+        cell_style,
+        section_heading,
+    ))
 
-        table_styles.append(('BACKGROUND', (0, idx), (-1, idx), row_bg))
-        
-        sev_paragraph = Paragraph(f"<font color='{sev_color}'><b>{sev}</b></font>", cell_style)
-        vuln_paragraph = Paragraph(f"{_xml_escape(str(cat))}<br/><b>{_xml_escape(str(cve))}</b>", cell_style)
-        ep_paragraph = Paragraph(_xml_escape(str(endpoint)), cell_style)
-        
-        impact_txt = _xml_escape(str(f.get("impact") or "Scoped check telemetry; no confirmed exploitability."))
-        rem_txt = _xml_escape(str(f.get("remediation") or "Validate controls and apply endpoint-specific hardening."))
-        desc_text = f"<b>Status:</b> {_xml_escape(str(status))}<br/><b>Impact:</b> {impact_txt}<br/><b>Remediation:</b> {rem_txt}"
-        desc_paragraph = Paragraph(desc_text, cell_style)
-
-        table_data.append([sev_paragraph, vuln_paragraph, ep_paragraph, desc_paragraph])
-
-    t = Table(table_data, colWidths=[55, 140, 155, 200])
-    t.setStyle(TableStyle(table_styles))
-    
-    story.append(t)
     doc.build(story)
     print(f"[+] Executive report successfully compiled: {filename}")

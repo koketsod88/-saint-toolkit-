@@ -353,11 +353,24 @@ def export_executive_pdf(
     findings: list[Finding],
     prev_findings: list[Finding] | None = None,
     env_multiplier: float = 0.75,
+    ai_brief: str | None = None,
 ) -> bool:
     try:
         import weasyprint
     except ImportError:
         return False
     html = build_executive_pdf_html(target, findings, prev_findings=prev_findings, env_multiplier=env_multiplier)
+    if ai_brief:
+        import html as _html
+        from core.ai_brief import redact_text
+        safe_brief = _html.escape(redact_text(str(ai_brief))).replace("\n", "<br/>")
+        brief_box = (
+            '<div style="border:1px solid #4a5568;background:#f7fafc;padding:10px 12px;margin:12px 0;border-radius:4px;">'
+            '<strong>AI Executive Brief (Local Redacted Telemetry)</strong><br/>' + safe_brief + '</div>'
+        )
+        if "</body>" in html:
+            html = html.replace("</body>", brief_box + "</body>", 1)
+        else:
+            html = html + brief_box
     weasyprint.HTML(string=html).write_pdf(pdf_path)
     return True

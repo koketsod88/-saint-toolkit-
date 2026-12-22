@@ -19,8 +19,8 @@ REMEDIATION_PLAYBOOKS: dict[str, tuple[str, str]] = {
         "No remediation required for expected reachable endpoints; confirm authz controls and remove stale/debug routes.",
     ),
     "general": (
-        "Scoped assessment finding pending manual verification.",
-        "Validate exploitability and apply context-specific controls (authz, TLS, headers, or input handling) rather than generic boilerplate.",
+        "No exploitable vulnerabilities or misconfigurations identified within the scoped perimeter scan.",
+        "No remediation required. Maintain baseline monitoring and re-scan after major releases.",
     ),
 }
 
@@ -65,6 +65,23 @@ def normalize_findings(findings: list[dict[str, Any]] | None, target_url: str) -
         status = str(item.get("status") or "Active").strip()
         severity = str(item.get("severity") or "Info").strip().title()
         check_type = _infer_check_type(category, status)
+
+        # Gate scanner errors and open-port telemetry
+        endpoint_low = endpoint.lower()
+        cat_low = category.lower()
+        status_low = status.lower()
+        if "[fail]" in endpoint_low or "unable to connect" in endpoint_low or "connection refused" in endpoint_low or "timed out" in endpoint_low:
+            severity = "Info"
+            check_type = "inventory"
+            if status_low in {"confirmed", "active", ""}:
+                status = "Scan Error"
+            item["cve"] = None
+            item["cwe"] = "N/A"
+        elif "open port" in cat_low or "service detected" in cat_low:
+            severity = "Info"
+            check_type = "inventory"
+            item["cve"] = None
+            item["cwe"] = "N/A"
 
         # Gate cookie findings on observed Set-Cookie evidence
         if check_type == "cookie_security" and not item.get("observed_set_cookie"):

@@ -1,10 +1,16 @@
+from core.ai_brief import generate_ai_brief
+from core.api_probe import check_api_posture
+from core.correlator import correlate_and_score
+from core.header_probe import check_security_headers
+from core.tls_probe import check_transport_security
+from core.reporting_hygiene import normalize_findings
 from urllib.parse import urlsplit, urlunsplit
 import subprocess
 from core.parser import parse_nmap_output, parse_nikto_output
 from core.discovery import discover_hidden_assets
 from core.reporter import sync_and_generate_report
 
-def run_unauthenticated_pipeline(target_url):
+def run_unauthenticated_pipeline(target_url, ai_brief=False):
     print(f"\n[+] Executing enterprise unauthenticated VAPT pipeline on {target_url}...")
     findings = []
     
@@ -57,7 +63,28 @@ def run_unauthenticated_pipeline(target_url):
         if _key not in _seen:
             _seen.add(_key); _norm.append(_item)
     findings = _norm
-    sync_and_generate_report(target_url=target_url, findings=findings)
+    # Active transport & header probes
+    findings.extend(check_transport_security(target_url))
+    findings.extend(check_security_headers(target_url))
+    findings.extend(check_api_posture(target_url))
+    findings = normalize_findings(findings, target_url)
+    # Correlate & score
+    corr = correlate_and_score(findings, target_url)
+    findings = corr["correlated_findings"]
+    ai_brief = generate_ai_brief(
+        target_url=target_url,
+        risk_score=corr["risk_score"],
+        rating=corr["rating"],
+        findings=findings,
+        chains=corr["chains"],
+    ) if ai_brief else None
+    sync_and_generate_report(
+        target_url=target_url,
+        findings=findings,
+        risk_score=corr["risk_score"],
+        risk_rating=corr["rating"],
+        ai_brief=ai_brief,
+    )
     
     print("\n" + "="*70)
     print(" [+] CLI MANUAL VERIFICATION WORKBENCH")
@@ -114,6 +141,10 @@ def run_credentialed_pipeline(target_url, username, password):
             _seen.add(_key)
             _norm.append(_item)
     findings = _norm
+    # Active transport & header probes
+    findings.extend(check_transport_security(target_url))
+    findings.extend(check_security_headers(target_url))
+    findings = normalize_findings(findings, target_url)
     sync_and_generate_report(target_url=target_url, findings=findings)
     
     print("\n" + "="*70)

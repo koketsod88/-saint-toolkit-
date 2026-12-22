@@ -175,7 +175,8 @@ def export_docx_report(
     )
 
     if not args.no_pdf:
-        if export_executive_pdf(str(pdf_path), args.target, findings, prev_findings, args.env_multiplier):
+        cli_ai_brief = _maybe_generate_cli_ai_brief(args.target, findings, args.env_multiplier, getattr(args, 'ai_brief', False))
+        if _export_pdf_with_optional_brief(str(pdf_path), args.target, findings, prev_findings, args.env_multiplier, cli_ai_brief):
             print(f"[+] PDF saved:    {pdf_path}")
         else:
             print("[!] weasyprint not installed; skipped .pdf export (install with: pip install weasyprint)")
@@ -253,6 +254,66 @@ def parse_headers(header_list: list[str], cookie_str: str) -> dict[str, str]:
     return headers
 
 
+
+def _maybe_generate_cli_ai_brief(target_url: str, findings: list, env_multiplier: float, enabled: bool) -> str | None:
+    if not enabled:
+        return None
+    from core.ai_brief import generate_ai_brief
+
+    normalized = []
+    sev_weights = {"Critical": 4.0, "High": 3.0, "Medium": 1.5, "Low": 0.5}
+    raw_score = 0.0
+    highest = "INFO"
+    rank = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+
+    for f in findings or []:
+        if isinstance(f, dict):
+            sev = str(f.get("severity", "Info"))
+            normalized.append(f)
+        else:
+            sev = str(getattr(f, "severity", "Info"))
+            ev_raw = getattr(f, "evidence", "")
+            ev = ev_raw if isinstance(ev_raw, dict) else {"probe": "cli_check", "detail": str(ev_raw)}
+            normalized.append({
+                "severity": sev,
+                "category": getattr(f, "title", getattr(f, "category", "Finding")),
+                "endpoint": getattr(f, "endpoint", target_url),
+                "status": getattr(f, "status", "Observed"),
+                "cwe": getattr(f, "cwe", "N/A"),
+                "evidence": ev,
+            })
+        raw_score += sev_weights.get(sev, 0.0)
+        up = sev.upper()
+        if rank.get(up, 0) > rank.get(highest, 0):
+            highest = up
+
+    score = round(min(10.0, raw_score * float(env_multiplier or 1.0)), 1)
+    rating = highest if highest != "INFO" else ("LOW" if score > 0 else "INFO")
+    return generate_ai_brief(
+        target_url=target_url,
+        risk_score=score,
+        rating=rating,
+        findings=normalized,
+        chains=[],
+    )
+
+
+def _export_pdf_with_optional_brief(pdf_path: str, target: str, findings: list, prev_findings: list, env_multiplier: float, ai_brief: str | None) -> bool:
+    import inspect
+    fn = export_executive_pdf
+    try:
+        sig = inspect.signature(fn)
+        accepts_kw = "ai_brief" in sig.parameters or any(
+            prm.kind == inspect.Parameter.VAR_KEYWORD for prm in sig.parameters.values()
+        )
+    except (TypeError, ValueError):
+        accepts_kw = False
+
+    if accepts_kw and ai_brief:
+        return bool(fn(pdf_path, target, findings, prev_findings, env_multiplier, ai_brief=ai_brief))
+    return bool(fn(pdf_path, target, findings, prev_findings, env_multiplier))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="SAINT-Toolkit Enterprise VAPT Scanner & Reporter")
     parser.add_argument("--target", required=True, help="Base target URL (e.g., https://example.org)")
@@ -271,6 +332,7 @@ def main() -> int:
     parser.add_argument("--docx", action="store_true", help="Also generate an executive/technical .docx report")
     parser.add_argument("--no-pdf", action="store_true", help="Skip automatic executive PDF report generation")
     parser.add_argument("--out-dir", default="scans", help="Output directory for scan artifacts")
+    parser.add_argument("--ai-brief", action="store_true", help="Generate redacted local Ollama executive brief")
     args = parser.parse_args()
 
     paths = list(args.paths) if args.paths else list(DEFAULT_PATHS)
@@ -344,7 +406,8 @@ def main() -> int:
             print("[!] python-docx not installed; skipped .docx export (install with: pip install python-docx)")
 
     if not args.no_pdf:
-        if export_executive_pdf(str(pdf_path), args.target, findings, prev_findings, args.env_multiplier):
+        cli_ai_brief = _maybe_generate_cli_ai_brief(args.target, findings, args.env_multiplier, getattr(args, 'ai_brief', False))
+        if _export_pdf_with_optional_brief(str(pdf_path), args.target, findings, prev_findings, args.env_multiplier, cli_ai_brief):
             print(f"[+] PDF saved:    {pdf_path}")
         else:
             print("[!] weasyprint not installed; skipped .pdf export (pip install weasyprint)")
