@@ -57,7 +57,7 @@ def _build_findings_table(title, rows, target_url, empty_note, cell_header_style
         table_data.append([
             Paragraph("<font color='#2f855a'><b>Clean</b></font>", cell_style),
             Paragraph("None Identified<br/><b>N/A</b>", cell_style),
-            Paragraph(_xml_escape(str(target_url)), cell_style),
+            Paragraph(_xml_escape(_sanitize_pdf_text(target_url)), cell_style),
             Paragraph(_xml_escape(empty_note), cell_style),
         ])
         table_styles.append(("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#f0fff4")))
@@ -88,15 +88,15 @@ def _build_findings_table(title, rows, target_url, empty_note, cell_header_style
 
             table_styles.append(("BACKGROUND", (0, idx), (-1, idx), row_bg))
 
-            sev_p = Paragraph(f"<font color='{sev_color}'><b>{_xml_escape(str(sev))}</b></font>", cell_style)
-            vuln_p = Paragraph(f"{_xml_escape(str(cat))}<br/><b>{_xml_escape(str(cve))}</b>", cell_style)
-            ep_p = Paragraph(_xml_escape(str(endpoint)), cell_style)
+            sev_p = Paragraph(f"<font color='{sev_color}'><b>{_xml_escape(_sanitize_pdf_text(sev))}</b></font>", cell_style)
+            vuln_p = Paragraph(f"{_xml_escape(_sanitize_pdf_text(cat))}<br/><b>{_xml_escape(_sanitize_pdf_text(cve))}</b>", cell_style)
+            ep_p = Paragraph(_xml_escape(_sanitize_pdf_text(endpoint)), cell_style)
 
             impact_txt = _xml_escape(str(f.get("impact") or "Scoped check telemetry; no confirmed exploitability."))
             rem_txt = _xml_escape(str(f.get("remediation") or "Validate controls and apply endpoint-specific hardening."))
             ev_line = _format_evidence(f)
             desc_p = Paragraph(
-                f"<b>Status:</b> {_xml_escape(str(status))}<br/>"
+                f"<b>Status:</b> {_xml_escape(_sanitize_pdf_text(status))}<br/>"
                 f"<b>Impact:</b> {impact_txt}<br/>"
                 f"<b>Remediation:</b> {rem_txt}{ev_line}",
                 cell_style,
@@ -110,13 +110,23 @@ def _build_findings_table(title, rows, target_url, empty_note, cell_header_style
     return elems
 
 
+
+def _sanitize_pdf_text(val: object) -> str:
+    txt = "" if val is None else str(val)
+    txt = txt.replace("Al-Recon", "AI-Recon").replace("Al-assisted", "AI-assisted")
+    txt = re.sub(r"\$\|+|\|+\$", " ", txt)
+    txt = re.sub(r"\s*\|\s*", " | ", txt)
+    return re.sub(r"\s{2,}", " ", txt).strip()
+
+
 def sync_and_generate_report(target_url, findings=None, filename="saint_executive_report.pdf", risk_score=None, risk_rating=None, ai_brief=None):
     _findings_list = list(findings or [])
     _actionable, _inventory = partition_findings_for_report(_findings_list)
     for _f in _actionable:
         if isinstance(_f.get('evidence'), str):
             _f['evidence'] = clean_evidence_string(_f['evidence'])
-    findings = _actionable + _inventory
+    findings = _actionable
+    inventory_findings = _inventory
     if findings is None:
         findings = []
 
@@ -152,13 +162,13 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
 
     # 1. Title & Metadata
     story.append(Paragraph("SAINT-Toolkit Enterprise VAPT Report", title_style))
-    story.append(Paragraph(f"<b>Target Scoped:</b> {_xml_escape(str(target_url))} &nbsp;|&nbsp; <b>Classification:</b> RESTRICTED / ENTERPRISE &nbsp;|&nbsp; <b>Generated:</b> {datetime.now(timezone.utc).strftime('%Y-%m-%d')}", meta_style))
+    story.append(Paragraph(f"<b>Target Scoped:</b> {_xml_escape(_sanitize_pdf_text(target_url))} &nbsp;|&nbsp; <b>Classification:</b> RESTRICTED / ENTERPRISE &nbsp;|&nbsp; <b>Generated:</b> {datetime.now(timezone.utc).strftime('%Y-%m-%d')}", meta_style))
     
     # 2. Executive Summary & Risk Score Matrix
     story.append(Paragraph("Executive Summary & Risk Posture", section_heading))
     summary_text = (
         f"An automated vulnerability assessment and penetration testing (VAPT) pipeline was executed against "
-        f"<b>{_xml_escape(str(target_url))}</b> using the SAINT-Toolkit enterprise engine. Combines deterministic Nmap recon, "
+        f"<b>{_xml_escape(_sanitize_pdf_text(target_url))}</b> using the SAINT-Toolkit enterprise engine. Combines deterministic Nmap recon, "
         f"Nikto enumeration, and vulnerability signature analysis with deterministic rule-based validation and inventory separation."
     )
     story.append(Paragraph(summary_text, body_style))
@@ -195,7 +205,7 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
     story.append(score_table)
     story.append(Spacer(1, 8))
     if ai_brief:
-        brief_html = _xml_escape(str(ai_brief)).replace("\n", "<br/>")
+        brief_html = _xml_escape(_sanitize_pdf_text(ai_brief)).replace("\n", "<br/>")
         brief_table = Table(
             [[Paragraph(f"<b>AI Executive Brief (Local Redacted Telemetry)</b><br/>{brief_html}", cell_style)]],
             colWidths=[550],
