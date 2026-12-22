@@ -210,17 +210,40 @@ def is_inventory_only_finding(finding: dict) -> bool:
     return False
 
 
-def partition_findings_for_report(findings: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Split findings into (actionable_or_hardening, inventory_only) without double-counting."""
+def partition_findings_for_report(findings: list) -> tuple[list, list]:
+    """Split findings (dicts or Finding dataclasses) into (actionable, inventory)."""
+    from dataclasses import is_dataclass
+
     actionable, inventory = [], []
     for f in findings:
-        item = dict(f)
-        if "evidence" in item and isinstance(item["evidence"], str):
-            item["evidence"] = clean_evidence_string(item["evidence"])
-        if is_inventory_only_finding(item):
-            item["severity"] = "Info"
-            item["finding_kind"] = "inventory"
-            inventory.append(item)
+        is_obj = not isinstance(f, dict)
+        if isinstance(f, dict):
+            view = dict(f)
+        elif is_dataclass(f):
+            view = {k: getattr(f, k) for k in f.__dataclass_fields__}
         else:
-            actionable.append(item)
+            view = dict(vars(f))
+
+        if isinstance(view.get("evidence"), str):
+            cleaned = clean_evidence_string(view["evidence"])
+            view["evidence"] = cleaned
+            if is_obj:
+                try:
+                    f.evidence = cleaned
+                except Exception:
+                    pass
+
+        if is_inventory_only_finding(view):
+            if is_obj:
+                try:
+                    f.severity = "Info"
+                except Exception:
+                    pass
+                inventory.append(f)
+            else:
+                view["severity"] = "Info"
+                view["finding_kind"] = "inventory"
+                inventory.append(view)
+        else:
+            actionable.append(f if is_obj else view)
     return actionable, inventory
