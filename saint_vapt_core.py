@@ -313,9 +313,35 @@ def build_executive_pdf_html(
 ) -> str:
     _raw_findings = list(findings or [])
     _actionable_findings, _inventory_findings = partition_findings_for_report(_raw_findings)
+    _normalized_findings = []
     for _f in _actionable_findings:
-        if isinstance(_f.get('evidence'), str):
-            _f['evidence'] = clean_evidence_string(_f['evidence'])
+        if isinstance(_f, dict):
+            _ev = _f.get("evidence")
+            if isinstance(_ev, str):
+                _f = {**_f, "evidence": clean_evidence_string(_ev)}
+            _normalized_findings.append(
+                Finding(
+                    finding_id=str(_f.get("finding_id") or _f.get("id") or "SAINT-NORM"),
+                    title=str(_f.get("title") or _f.get("category") or "Finding"),
+                    target=str(_f.get("target") or target),
+                    endpoint=str(_f.get("endpoint") or target),
+                    severity=str(_f.get("severity") or "Informational"),
+                    cwe=str(_f.get("cwe") or "N/A"),
+                    status=str(_f.get("status") or "Open"),
+                    evidence=str(_f.get("evidence") or ""),
+                    impact=str(_f.get("impact") or ""),
+                    remediation=str(_f.get("remediation") or ""),
+                    verification_cmd=str(_f.get("verification_cmd") or ""),
+                )
+            )
+        else:
+            if isinstance(getattr(_f, "evidence", None), str):
+                try:
+                    _f.evidence = clean_evidence_string(_f.evidence)
+                except Exception:
+                    pass
+            _normalized_findings.append(_f)
+    findings = _normalized_findings
     score, rating = calculate_risk_score(findings, env_multiplier=env_multiplier)
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     counts = {
