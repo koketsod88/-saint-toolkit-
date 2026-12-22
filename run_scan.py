@@ -33,7 +33,8 @@ def wait_for_zap(host='127.0.0.1', port=8080, timeout=60):
 def main():
     parser = argparse.ArgumentParser(description="SAINT Security Assessment Toolkit")
     parser.add_argument("--target-name", required=True, help="Name of the target defined in targets.yaml")
-    args = parser.parse_args()
+    args = parser.add_argument("--ai-brief", action="store_true", help="Generate redacted local Ollama executive brief")
+    parser.parse_args()
 
     target = load_target(args.target_name)
     if not target:

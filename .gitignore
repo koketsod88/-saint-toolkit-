@@ -7,3 +7,9 @@ scans/
 .ZAP/
 __pycache__/
 *.py[cod]
+
+# Backups & temporary scan artifacts
+*.bak
+*.bak*
+all_routes.txt
+*.json.tmp
