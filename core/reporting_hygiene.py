@@ -166,3 +166,61 @@ def escape_xml(value: Any) -> str:
 
 def escape_html(value: Any) -> str:
     return _html_escape(str(value if value is not None else ""), quote=True)
+
+
+# --- Added by reporting hygiene patch ---
+import re as _re
+
+_HEADER_IMPACTS = {
+    "referrer-policy": (
+        "Missing Referrer-Policy can leak URL paths, query parameters, or origin context "
+        "to third-party origins."
+    ),
+    "x-frame-options": "Missing X-Frame-Options or CSP frame-ancestors increases clickjacking risk.",
+    "x-content-type-options": "Missing X-Content-Type-Options increases MIME-sniffing risk.",
+    "strict-transport-security": "Missing HSTS increases protocol-downgrade risk on initial requests.",
+}
+
+
+def clean_evidence_string(evidence: str) -> str:
+    """Normalize legacy '$|...|' markers and whitespace in evidence strings."""
+    if not evidence:
+        return ""
+    s = _re.sub(r"\$\|+", " ", str(evidence))
+    s = _re.sub(r"\|+\$", " ", s)
+    s = _re.sub(r"\s*\|\s*", " | ", s)
+    return _re.sub(r"\s{2,}", " ", s).strip(" |")
+
+
+def header_specific_impact(header_name: str, fallback: str = "") -> str:
+    key = (header_name or "").strip().lower()
+    return _HEADER_IMPACTS.get(key, fallback or "Missing defense-in-depth HTTP response header.")
+
+
+def is_inventory_only_finding(finding: dict) -> bool:
+    """Return True for passive/active 200/discovery records that are not vulnerabilities."""
+    title = (finding.get("title") or finding.get("name") or "").strip().lower()
+    status = str(finding.get("status") or "").strip().lower()
+    sev = str(finding.get("severity") or "").strip().lower()
+    kind = str(finding.get("finding_kind") or "").strip().lower()
+    if kind == "inventory":
+        return True
+    if title == "general finding" and (status in {"200", "active", ""} or sev == "info"):
+        return True
+    return False
+
+
+def partition_findings_for_report(findings: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Split findings into (actionable_or_hardening, inventory_only) without double-counting."""
+    actionable, inventory = [], []
+    for f in findings:
+        item = dict(f)
+        if "evidence" in item and isinstance(item["evidence"], str):
+            item["evidence"] = clean_evidence_string(item["evidence"])
+        if is_inventory_only_finding(item):
+            item["severity"] = "Info"
+            item["finding_kind"] = "inventory"
+            inventory.append(item)
+        else:
+            actionable.append(item)
+    return actionable, inventory

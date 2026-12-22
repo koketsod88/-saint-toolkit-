@@ -152,7 +152,7 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
     summary_text = (
         f"An automated vulnerability assessment and penetration testing (VAPT) pipeline was executed against "
         f"<b>{_xml_escape(str(target_url))}</b> using the SAINT-Toolkit enterprise engine. Combines deterministic Nmap recon, "
-        f"Nikto enumeration, and vulnerability signature analysis for zero false-positive precision."
+        f"Nikto enumeration, and vulnerability signature analysis with deterministic rule-based validation and inventory separation."
     )
     story.append(Paragraph(summary_text, body_style))
 

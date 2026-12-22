@@ -83,3 +83,12 @@ def correlate_and_score(findings: list[dict[str, Any]], target_url: str) -> dict
         "chains": chains,
         "correlated_findings": active + chains,
     }
+
+
+def should_emit_ai_recon_chain(findings: list[dict]) -> bool:
+    """Only emit a correlated exposure chain when >=1 non-Info actionable finding exists."""
+    return any(
+        str(f.get("finding_kind", "")).strip().lower() != "inventory"
+        and str(f.get("severity", "Info")).strip().lower() not in {"info", "informational", "none", ""}
+        for f in findings
+    )
