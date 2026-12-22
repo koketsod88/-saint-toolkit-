@@ -1,3 +1,4 @@
+from core.reporting_hygiene import clean_evidence_string, partition_findings_for_report
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape as _xml_escape
 import os
@@ -110,6 +111,12 @@ def _build_findings_table(title, rows, target_url, empty_note, cell_header_style
 
 
 def sync_and_generate_report(target_url, findings=None, filename="saint_executive_report.pdf", risk_score=None, risk_rating=None, ai_brief=None):
+    _findings_list = list(findings or [])
+    _actionable, _inventory = partition_findings_for_report(_findings_list)
+    for _f in _actionable:
+        if isinstance(_f.get('evidence'), str):
+            _f['evidence'] = clean_evidence_string(_f['evidence'])
+    findings = _actionable + _inventory
     if findings is None:
         findings = []
 

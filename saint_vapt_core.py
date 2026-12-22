@@ -1,3 +1,4 @@
+from core.reporting_hygiene import clean_evidence_string, partition_findings_for_report
 #!/usr/bin/env python3
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -310,6 +311,11 @@ def build_executive_pdf_html(
     prev_findings: list[Finding] | None = None,
     env_multiplier: float = 0.75,
 ) -> str:
+    _raw_findings = list(findings or [])
+    _actionable_findings, _inventory_findings = partition_findings_for_report(_raw_findings)
+    for _f in _actionable_findings:
+        if isinstance(_f.get('evidence'), str):
+            _f['evidence'] = clean_evidence_string(_f['evidence'])
     score, rating = calculate_risk_score(findings, env_multiplier=env_multiplier)
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     counts = {

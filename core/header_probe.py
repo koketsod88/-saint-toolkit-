@@ -1,3 +1,4 @@
+from core.reporting_hygiene import header_specific_impact
 from core.evidence import attach_evidence
 import ssl
 import urllib.error
@@ -94,7 +95,7 @@ def check_security_headers(target: str, timeout: int = 6) -> list[dict]:
             "status": f"Confirmed (HTTP {status_code}; {len(missing)} missing)",
             "cve": "N/A",
             "cwe": "CWE-693",
-            "impact": f"Missing defense-in-depth headers ({', '.join(missing)}) increases exposure to clickjacking, MIME sniffing, or downgrade attacks.",
+            "impact": "; ".join(header_specific_impact(h) for h in missing) if missing else "No missing defense-in-depth headers.",
             "remediation": "Apply standard security headers at the reverse proxy/gateway: "
             + " ".join(SECURITY_HEADERS[k][1] for k in SECURITY_HEADERS if SECURITY_HEADERS[k][0] in missing),
         })
