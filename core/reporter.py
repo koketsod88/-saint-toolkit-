@@ -1,3 +1,4 @@
+import re
 from core.reporting_hygiene import clean_evidence_string, partition_findings_for_report
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape as _xml_escape
