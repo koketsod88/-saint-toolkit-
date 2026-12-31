@@ -102,6 +102,12 @@ def _emit_sovereign_artifacts(target_url: str, findings, mode: str, out_root: st
 
     diff_path = base_dir / "diff_summary.json"
     diff_path.write_text(json.dumps(asdict(diff_summary), indent=2), encoding="utf-8")
+
+    sarif_doc = json.loads(sarif_path.read_text(encoding="utf-8"))
+    if isinstance(sarif_doc.get("runs"), list) and sarif_doc["runs"]:
+        run_props = sarif_doc["runs"][0].setdefault("properties", {})
+        run_props["saintDifferential"] = asdict(diff_summary)
+        sarif_path.write_text(json.dumps(sarif_doc, indent=2), encoding="utf-8")
     return {
         "dir": base_dir,
         "proof_manifest": proof_manifest,

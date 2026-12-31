@@ -104,8 +104,14 @@ def test_dispatcher_emits_sovereign_artifacts(tmp_path: Path, monkeypatch):
         mode="unauthenticated",
         out_root=str(tmp_path / "artifacts"),
     )
+    import json
+
     assert out["proof_manifest"].exists()
     assert out["sarif"].exists()
+    sarif_data = json.loads(out["sarif"].read_text(encoding="utf-8"))
+    diff_props = sarif_data["runs"][0]["properties"]["saintDifferential"]
+    assert diff_props["run_id"].endswith("-run")
+    assert "regressed" in diff_props
 
 
 def test_worker_runner_enforces_approval_and_records_proof(tmp_path: Path):
