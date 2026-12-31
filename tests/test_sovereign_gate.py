@@ -164,3 +164,24 @@ def test_worker_runner_enforces_approval_and_records_proof(tmp_path: Path):
 
     manifest_path = runner.finalize_manifest()
     assert manifest_path.exists()
+
+
+def test_differential_graph_tracks_remediation_and_regression(tmp_path: Path):
+    from datetime import datetime, timedelta, timezone
+    from core.graph.diff import DifferentialGraphStore
+
+    t0 = datetime(2026, 12, 31, 0, 0, tzinfo=timezone.utc)
+    store = DifferentialGraphStore(tmp_path / "diff.sqlite")
+    try:
+        finding = {"cwe": "CWE-693", "title": "Missing HSTS", "endpoint": "https://app.test", "severity": "Low"}
+
+        d1 = store.record_run("run-1", "https://app.test", [finding], now=t0)
+        assert len(d1.new) == 1 and d1.mean_mttr_hours is None
+
+        d2 = store.record_run("run-2", "https://app.test", [], now=t0 + timedelta(hours=6))
+        assert len(d2.remediated) == 1 and d2.mean_mttr_hours == 6.0
+
+        d3 = store.record_run("run-3", "https://app.test", [finding], now=t0 + timedelta(hours=12))
+        assert len(d3.regressed) == 1 and d3.mean_mttr_hours is None
+    finally:
+        store.close()
