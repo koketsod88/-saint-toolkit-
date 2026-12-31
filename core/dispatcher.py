@@ -46,16 +46,38 @@ def _emit_sovereign_artifacts(target_url: str, findings, mode: str, out_root: st
     finally:
         store.close()
 
+    from core.graph.scheduler import IntentScheduler, IntentTask
+    from core.workers.base import WorkerContext
+    from core.workers.contracts import ApiGraphqlWorker, HeadersTlsWorker
+    from core.workers.runner import SovereignWorkerRunner
+
     writer = ProofBundleWriter(base_dir / "proof")
-    writer.record_exchange(
-        finding_id=f"SAINT-{mode[:4].upper()}-01",
-        endpoint=target_url,
-        method="GET",
-        status_code=200,
-        request_raw=f"GET {parsed.path or '/'} HTTP/1.1\r\nHost: {host}\r\n\r\n",
-        response_raw=f"HTTP/1.1 200 OK\r\nX-Pipeline-Mode: {mode}\r\n\r\n",
+    ctx = WorkerContext(
+        engagement_id=manifest.engagement_id,
+        guard=guard,
+        proof_writer=writer,
+        timeout_s=float(os.getenv("SAINT_WORKER_TIMEOUT_S", "5.0")),
     )
-    proof_manifest = writer.write_manifest(manifest.engagement_id)
+    runner = SovereignWorkerRunner(
+        {"headers_tls": HeadersTlsWorker(), "api_graphql": ApiGraphqlWorker()},
+        ctx,
+    )
+    sched = IntentScheduler()
+    sched.enqueue(IntentTask(f"SAINT-{mode[:4].upper()}-HDR", "headers_tls", target_url))
+    if "graphql" in (parsed.path or "").lower():
+        sched.enqueue(IntentTask(f"SAINT-{mode[:4].upper()}-GQL", "api_graphql", target_url))
+    try:
+        runner.drain(sched, allow_unapproved=False)
+    except Exception:
+        writer.record_exchange(
+            finding_id=f"SAINT-{mode[:4].upper()}-01",
+            endpoint=target_url,
+            method="GET",
+            status_code=0,
+            request_raw=f"GET {parsed.path or '/'} HTTP/1.1\r\nHost: {host}\r\n\r\n",
+            response_raw="PROBE_UNREACHABLE",
+        )
+    proof_manifest = runner.finalize_manifest()
 
     payload = build_gated_report_payload(target_url, list(findings or []))
     sarif_path = export_sarif(payload, base_dir / "saint.sarif.json")
