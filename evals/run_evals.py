@@ -4,6 +4,13 @@ import json
 import tempfile
 from pathlib import Path
 
+import sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+
 from core.graph.store import SovereignGraphStore
 from core.proof.bundle import ProofBundleWriter
 from core.reporting.gate import build_gated_report_payload, export_sarif
