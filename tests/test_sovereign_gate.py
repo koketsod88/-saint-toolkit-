@@ -92,3 +92,61 @@ def test_dispatcher_emits_sovereign_artifacts(tmp_path: Path, monkeypatch):
     )
     assert out["proof_manifest"].exists()
     assert out["sarif"].exists()
+
+
+def test_worker_runner_enforces_approval_and_records_proof(tmp_path: Path):
+    from core.graph.scheduler import IntentScheduler, IntentTask
+    from core.workers.base import WorkerContext
+    from core.workers.contracts import ApiGraphqlWorker, AuthzDiffWorker, HeadersTlsWorker
+    from core.workers.runner import SovereignWorkerRunner
+
+    manifest = RoEManifest(
+        engagement_id="ENG-WORKER-01",
+        allowed_hosts=("fixture.local",),
+        max_rps=100.0,
+        allow_active_probes=True,
+        require_approval_for_authz=True,
+    )
+    guard = RoEGuard(manifest)
+
+    def fake_fetcher(url: str, method: str, headers: dict[str, str], timeout: float):
+        if url.endswith("/graphql"):
+            return 200, {"content-type": "application/json"}, '{"data":{"__schema":{"types":[]}}}'
+        return 200, {"server": "envoy"}, "<html>ok</html>"
+
+    ctx = WorkerContext(
+        engagement_id=manifest.engagement_id,
+        guard=guard,
+        proof_writer=ProofBundleWriter(tmp_path / "proof"),
+        timeout_s=2.0,
+        fetcher=fake_fetcher,
+    )
+    runner = SovereignWorkerRunner(
+        {
+            "headers_tls": HeadersTlsWorker(),
+            "api_graphql": ApiGraphqlWorker(),
+            "authz_diff": AuthzDiffWorker(),
+        },
+        ctx,
+    )
+
+    sched = IntentScheduler()
+    sched.enqueue(IntentTask("T-HDR", "headers_tls", "https://fixture.local/login"))
+    sched.enqueue(IntentTask("T-GQL", "api_graphql", "https://fixture.local/graphql"))
+    sched.enqueue(IntentTask("T-AUTHZ", "authz_diff", "https://fixture.local/api/profile", requires_approval=True))
+
+    results = runner.drain(sched, allow_unapproved=False)
+    assert len(results) == 2
+    assert sched.summary()["pending"] == 1
+    assert any(f["cwe"] == "CWE-693" for f in results[0].findings)
+    assert any(f["cwe"] == "CWE-200" for f in results[1].findings)
+
+    guard.approve("T-AUTHZ")
+    results_approved = runner.drain(sched, allow_unapproved=True)
+    assert len(results_approved) == 3
+    authz_res = [r for r in results_approved if r.worker_name == "authz_diff"]
+    assert len(authz_res) == 1 and authz_res[0].ok is True
+    assert any(f["cwe"] == "CWE-862" for f in authz_res[0].findings)
+
+    manifest_path = runner.finalize_manifest()
+    assert manifest_path.exists()
