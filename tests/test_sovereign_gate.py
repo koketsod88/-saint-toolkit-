@@ -82,14 +82,21 @@ def test_dispatcher_emits_sovereign_artifacts(tmp_path: Path, monkeypatch):
     import core.dispatcher as dispatcher
 
     monkeypatch.setenv("SAINT_ARTIFACT_DIR", str(tmp_path / "artifacts"))
-    import core.workers.base as workers_base
+    from contextlib import nullcontext
+    import urllib.request
+
+    class _FakeResp:
+        status = 200
+        headers = {"Server": "envoy"}
+        def read(self, _n=-1):
+            return b"<html>ok</html>"
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
 
     monkeypatch.setattr(dispatcher, "sync_and_generate_report", lambda **kwargs: None)
-    monkeypatch.setattr(
-        workers_base,
-        "default_http_fetcher",
-        lambda url, method, headers, timeout: (200, {"server": "envoy"}, "<html>ok</html>"),
-    )
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=8.0: _FakeResp())
 
     out = dispatcher._emit_sovereign_artifacts(
         "https://example.test/login?locale=en",

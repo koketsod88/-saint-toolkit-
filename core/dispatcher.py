@@ -81,7 +81,33 @@ def _emit_sovereign_artifacts(target_url: str, findings, mode: str, out_root: st
 
     payload = build_gated_report_payload(target_url, list(findings or []))
     sarif_path = export_sarif(payload, base_dir / "saint.sarif.json")
-    return {"dir": base_dir, "proof_manifest": proof_manifest, "sarif": sarif_path}
+
+    import json
+    from dataclasses import asdict
+    from core.graph.diff import DifferentialGraphStore
+
+    diff_store = DifferentialGraphStore(base_dir / "diff.sqlite")
+    try:
+        normalized_findings = [
+            f if isinstance(f, dict) else {"title": getattr(f, "title", "Finding"), "endpoint": target_url, "severity": getattr(f, "severity", "Info")}
+            for f in (findings or [])
+        ]
+        diff_summary = diff_store.record_run(
+            run_id=f"{manifest.engagement_id}-run",
+            target=target_url,
+            findings=normalized_findings,
+        )
+    finally:
+        diff_store.close()
+
+    diff_path = base_dir / "diff_summary.json"
+    diff_path.write_text(json.dumps(asdict(diff_summary), indent=2), encoding="utf-8")
+    return {
+        "dir": base_dir,
+        "proof_manifest": proof_manifest,
+        "sarif": sarif_path,
+        "diff_summary": diff_path,
+    }
 
 
 def run_unauthenticated_pipeline(target_url, ai_brief=False):
