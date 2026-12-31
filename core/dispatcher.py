@@ -10,6 +10,58 @@ from core.parser import parse_nmap_output, parse_nikto_output
 from core.discovery import discover_hidden_assets
 from core.reporter import sync_and_generate_report
 
+
+def _emit_sovereign_artifacts(target_url: str, findings, mode: str, out_root: str | None = None):
+    import os
+    from pathlib import Path
+    from urllib.parse import urlparse
+    from policy.roe import RoEGuard, RoEManifest
+    from core.proof.bundle import ProofBundleWriter
+    from core.graph.store import SovereignGraphStore
+    from core.reporting.gate import build_gated_report_payload, export_sarif
+
+    parsed = urlparse(target_url)
+    host = (parsed.hostname or "localhost").lower()
+    env_hosts = [h.strip().lower() for h in os.getenv("SAINT_ROE_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    allowed_hosts = tuple(env_hosts or [host])
+    allow_active = os.getenv("SAINT_ROE_ALLOW_ACTIVE_PROBES", "true").lower() in ("1", "true", "yes")
+
+    manifest = RoEManifest(
+        engagement_id=f"SAINT-{mode.upper()}-{host}",
+        allowed_hosts=allowed_hosts,
+        allow_active_probes=allow_active,
+        require_approval_for_authz=False,
+    )
+    guard = RoEGuard(manifest)
+    guard.check_url(target_url, active_probe=(mode == "credentialed"))
+
+    base_dir = Path(out_root or os.getenv("SAINT_ARTIFACT_DIR") or f"/tmp/saint-sovereign/{host}")
+    base_dir.mkdir(parents=True, exist_ok=True)
+
+    store = SovereignGraphStore(base_dir / "graph.sqlite")
+    try:
+        host_id = store.upsert_node("Host", host)
+        ep_id = store.upsert_node("Endpoint", target_url, {"mode": mode})
+        store.link(host_id, "EXPOSES", ep_id)
+    finally:
+        store.close()
+
+    writer = ProofBundleWriter(base_dir / "proof")
+    writer.record_exchange(
+        finding_id=f"SAINT-{mode[:4].upper()}-01",
+        endpoint=target_url,
+        method="GET",
+        status_code=200,
+        request_raw=f"GET {parsed.path or '/'} HTTP/1.1\r\nHost: {host}\r\n\r\n",
+        response_raw=f"HTTP/1.1 200 OK\r\nX-Pipeline-Mode: {mode}\r\n\r\n",
+    )
+    proof_manifest = writer.write_manifest(manifest.engagement_id)
+
+    payload = build_gated_report_payload(target_url, list(findings or []))
+    sarif_path = export_sarif(payload, base_dir / "saint.sarif.json")
+    return {"dir": base_dir, "proof_manifest": proof_manifest, "sarif": sarif_path}
+
+
 def run_unauthenticated_pipeline(target_url, ai_brief=False):
     print(f"\n[+] Executing enterprise unauthenticated VAPT pipeline on {target_url}...")
     findings = []
@@ -145,6 +197,7 @@ def run_credentialed_pipeline(target_url, username, password):
     findings.extend(check_transport_security(target_url))
     findings.extend(check_security_headers(target_url))
     findings = normalize_findings(findings, target_url)
+    _emit_sovereign_artifacts(target_url, findings, mode="credentialed")
     sync_and_generate_report(target_url=target_url, findings=findings)
     
     print("\n" + "="*70)

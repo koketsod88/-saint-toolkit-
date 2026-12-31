@@ -76,3 +76,19 @@ def test_gated_report_and_sarif(tmp_path: Path):
     sarif_path = export_sarif(payload, tmp_path / "saint.sarif.json")
     assert sarif_path.exists()
     assert "SAINT-Toolkit Sovereign" in sarif_path.read_text(encoding="utf-8")
+
+
+def test_dispatcher_emits_sovereign_artifacts(tmp_path: Path, monkeypatch):
+    import core.dispatcher as dispatcher
+
+    monkeypatch.setenv("SAINT_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setattr(dispatcher, "sync_and_generate_report", lambda **kwargs: None)
+
+    out = dispatcher._emit_sovereign_artifacts(
+        "https://example.test/login?locale=en",
+        [{"title": "General Finding", "endpoint": "https://example.test/graphql", "status": "200", "severity": "Low"}],
+        mode="unauthenticated",
+        out_root=str(tmp_path / "artifacts"),
+    )
+    assert out["proof_manifest"].exists()
+    assert out["sarif"].exists()
