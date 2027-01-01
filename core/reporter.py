@@ -245,6 +245,19 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
     med_count = sum(1 for f in _counted if f.get("severity") == "Medium")
     low_count = sum(1 for f in _counted if f.get("severity") == "Low")
 
+    _counted = list(vulns) + list(hardening)
+    crit_count = sum(1 for f in _counted if f.get("severity") == "Critical")
+    high_count = sum(1 for f in _counted if f.get("severity") == "High")
+    med_count = sum(1 for f in _counted if f.get("severity") == "Medium")
+    low_count = sum(1 for f in _counted if f.get("severity") == "Low")
+    risk_score = round(min(10.0, float(crit_count * 4.0 + high_count * 3.0 + med_count * 1.5 + low_count * 0.5)), 1)
+    risk_rating = (
+        "CRITICAL" if (crit_count > 0 or risk_score >= 8.0)
+        else "HIGH" if (high_count > 0 or risk_score >= 6.0)
+        else "MEDIUM" if (med_count > 0 or risk_score >= 3.0)
+        else "LOW" if risk_score > 0 else "INFO"
+    )
+
     story.extend(_build_findings_table(
         "1. Verified Vulnerabilities",
         vulns,
