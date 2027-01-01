@@ -15,6 +15,14 @@ def _bucket_findings(findings):
         if status == "not observed":
             continue
         cat = (f.get("category") or "").lower()
+        ctx = f"{f.get('endpoint', '')} {f.get('title', '')} {f.get('evidence', '')}".lower()
+        if any(tok in ctx for tok in (
+            "start time:", "end time:", "host(s) tested", "scan terminated:",
+            "no cgi directories found", "no remediation required",
+            "no exploitable vulnerabilities", "alt-svc", "cf-ray",
+        )):
+            inventory.append(f)
+            continue
         sev = (f.get("severity") or "Info").lower()
         if "tech-stack fingerprinting header" in cat or "missing http security headers" in cat:
             hardening.append(f)
@@ -26,9 +34,14 @@ def _bucket_findings(findings):
 
 
 def _format_evidence(f):
-    ev = f.get("evidence") or {}
+    ev = f.get("evidence")
     if not ev:
         return ""
+    if isinstance(ev, str):
+        cleaned = clean_evidence_string(ev)
+        return "<br/><b>Evidence:</b> " + _xml_escape(cleaned) if cleaned else ""
+    if not isinstance(ev, dict):
+        return "<br/><b>Evidence:</b> " + _xml_escape(clean_evidence_string(str(ev)))
     parts = [f"probe={ev.get('probe', 'unknown')}"]
     if "status_code" in ev:
         parts.append(f"http={ev['status_code']}")
@@ -117,6 +130,7 @@ def _sanitize_pdf_text(val: object) -> str:
     txt = txt.replace("Al-Recon", "AI-Recon").replace("Al-assisted", "AI-assisted")
     txt = re.sub(r"\$\|+|\|+\$", " ", txt)
     txt = re.sub(r"\s*\|\s*", " | ", txt)
+    txt = txt.replace("`", "")
     return re.sub(r"\s{2,}", " ", txt).strip()
 
 
@@ -174,10 +188,10 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
     )
     story.append(Paragraph(summary_text, body_style))
 
-    crit_count = sum(1 for f in findings if f.get("severity") == "Critical")
-    high_count = sum(1 for f in findings if f.get("severity") == "High")
-    med_count = sum(1 for f in findings if f.get("severity") == "Medium")
-    low_count = sum(1 for f in findings if f.get("severity") == "Low")
+    crit_count = sum(1 for f in _actionable if f.get("severity") == "Critical")
+    high_count = sum(1 for f in _actionable if f.get("severity") == "High")
+    med_count = sum(1 for f in _actionable if f.get("severity") == "Medium")
+    low_count = sum(1 for f in _actionable if f.get("severity") == "Low")
     if risk_score is None:
         risk_score = round(min(10.0, float(crit_count * 4.0 + high_count * 3.0 + med_count * 1.5 + low_count * 0.5)), 1)
     else:
@@ -223,7 +237,8 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
         story.append(Spacer(1, 8))
 
     # 3. Three-Table Executive Findings Layout
-    vulns, hardening, inventory = _bucket_findings(findings)
+    vulns, hardening, inventory = _bucket_findings(_actionable)
+    inventory = list(_inventory) + list(inventory)
 
     story.extend(_build_findings_table(
         "1. Verified Vulnerabilities",
