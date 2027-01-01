@@ -1,0 +1,31 @@
+name: SAINT Sovereign Gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify-and-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pytest
+      - name: Run evals and unit tests
+        run: |
+          python3 evals/run_evals.py
+          pytest -q
+      - name: Gate SARIF artifacts if present
+        run: |
+          if [ -f saint.sarif.json ]; then
+            python3 scripts/sarif_gate.py \
+              --sarif saint.sarif.json \
+              --diff diff_summary.json \
+              --require-differential
+          fi
