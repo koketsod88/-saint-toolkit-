@@ -117,7 +117,8 @@ def _emit_sovereign_artifacts(target_url: str, findings, mode: str, out_root: st
 
 
 def _active_probes_enabled() -> bool:
-    val = os.getenv("SAINT_ACTIVE_PROBES", "0").strip().lower()
+    import os as _os
+    val = _os.getenv("SAINT_ACTIVE_PROBES", "0").strip().lower()
     return val in {"1", "true", "yes", "on"}
 
 
