@@ -239,6 +239,11 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
     # 3. Three-Table Executive Findings Layout
     vulns, hardening, inventory = _bucket_findings(_actionable)
     inventory = list(_inventory) + list(inventory)
+    _counted = vulns + hardening
+    crit_count = sum(1 for f in _counted if f.get("severity") == "Critical")
+    high_count = sum(1 for f in _counted if f.get("severity") == "High")
+    med_count = sum(1 for f in _counted if f.get("severity") == "Medium")
+    low_count = sum(1 for f in _counted if f.get("severity") == "Low")
 
     story.extend(_build_findings_table(
         "1. Verified Vulnerabilities",
