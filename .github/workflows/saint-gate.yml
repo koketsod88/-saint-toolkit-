@@ -29,3 +29,14 @@ jobs:
               --diff diff_summary.json \
               --require-differential
           fi
+      - name: Upload SAINT Sovereign artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: saint-sovereign-artifacts
+          if-no-files-found: ignore
+          path: |
+            saint.sarif.json
+            diff_summary.json
+            proof_manifest.json
+            saint_executive_report.pdf
