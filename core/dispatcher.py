@@ -116,29 +116,38 @@ def _emit_sovereign_artifacts(target_url: str, findings, mode: str, out_root: st
     }
 
 
-def run_unauthenticated_pipeline(target_url, ai_brief=False):
-    print(f"\n[+] Executing enterprise unauthenticated VAPT pipeline on {target_url}...")
-    findings = []
-    
-    # 1. Nmap Recon
-    try:
-        nmap_res = subprocess.run(
-            ["nmap", "-sT", "-Pn", "-p", "80,443,8080,8443", "--open", "-T4", target_url.replace("http://", "").replace("https://", "").split("/")[0]],
-            capture_output=True, text=True, timeout=30
-        )
-        findings.extend(parse_nmap_output(nmap_res.stdout))
-    except Exception as e:
-        print(f"[-] Nmap note: {e}")
+def _active_probes_enabled() -> bool:
+    val = os.getenv("SAINT_ACTIVE_PROBES", "0").strip().lower()
+    return val in {"1", "true", "yes", "on"}
 
-    # 2. Nikto Scan
-    try:
-        nikto_res = subprocess.run(
-            ["nikto", "-h", target_url, "-Tuning", "123b", "-nointeractive"],
-            capture_output=True, text=True, timeout=60
-        )
-        findings.extend(parse_nikto_output(nikto_res.stdout))
-    except Exception as e:
-        print(f"[-] Nikto note: {e}")
+
+def run_unauthenticated_pipeline(target_url, ai_brief=False):
+    active_probes = _active_probes_enabled()
+    print(f"\n[+] Executing enterprise unauthenticated VAPT pipeline on {target_url} (active_probes={active_probes})...")
+    findings = []
+
+    if active_probes:
+        # 1. Nmap Recon
+        try:
+            nmap_res = subprocess.run(
+                ["nmap", "-sT", "-Pn", "-p", "80,443,8080,8443", "--open", "-T4", target_url.replace("http://", "").replace("https://", "").split("/")[0]],
+                capture_output=True, text=True, timeout=30
+            )
+            findings.extend(parse_nmap_output(nmap_res.stdout))
+        except Exception as e:
+            print(f"[-] Nmap note: {e}")
+
+        # 2. Nikto Scan
+        try:
+            nikto_res = subprocess.run(
+                ["nikto", "-h", target_url, "-Tuning", "123b", "-nointeractive"],
+                capture_output=True, text=True, timeout=60
+            )
+            findings.extend(parse_nikto_output(nikto_res.stdout))
+        except Exception as e:
+            print(f"[-] Nikto note: {e}")
+    else:
+        print("[!] Active probes disabled (SAINT_ACTIVE_PROBES != 1); skipping Nmap and Nikto.")
 
     # 3. Advanced Hidden Asset Discovery & JS Scraping
     discovery_findings = discover_hidden_assets(target_url)
@@ -226,9 +235,12 @@ def run_credentialed_pipeline(target_url, username, password):
         }
     ]
     
-    # Run discovery during credentialed scans as well
-    discovery_findings = discover_hidden_assets(target_url)
-    findings.extend(discovery_findings)
+    # Run discovery during credentialed scans only when active probes are approved
+    if _active_probes_enabled():
+        discovery_findings = discover_hidden_assets(target_url)
+        findings.extend(discovery_findings)
+    else:
+        print("[!] Active probes disabled (SAINT_ACTIVE_PROBES != 1); skipping active asset discovery.")
 
     _norm, _seen = [], set()
     for _f in findings:
