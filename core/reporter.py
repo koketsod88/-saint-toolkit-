@@ -38,7 +38,9 @@ def _format_evidence(f):
     if not ev:
         return ""
     if isinstance(ev, str):
-        cleaned = clean_evidence_string(ev)
+        cleaned = re.sub(r"\$+", " ", ev.replace("`", ""))
+        cleaned = re.sub(r"\s*\|\s*", " | ", cleaned)
+        cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
         return "<br/><b>Evidence:</b> " + _xml_escape(cleaned) if cleaned else ""
     if not isinstance(ev, dict):
         return "<br/><b>Evidence:</b> " + _xml_escape(clean_evidence_string(str(ev)))
@@ -204,6 +206,21 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
             else "LOW" if risk_score > 0 else "INFO"
         )
 
+    vulns, hardening, inventory = _bucket_findings(_actionable)
+    inventory = list(_inventory) + list(inventory)
+    _counted = list(vulns) + list(hardening)
+    crit_count = sum(1 for f in _counted if f.get("severity") == "Critical")
+    high_count = sum(1 for f in _counted if f.get("severity") == "High")
+    med_count = sum(1 for f in _counted if f.get("severity") == "Medium")
+    low_count = sum(1 for f in _counted if f.get("severity") == "Low")
+    risk_score = round(min(10.0, float(crit_count * 4.0 + high_count * 3.0 + med_count * 1.5 + low_count * 0.5)), 1)
+    risk_rating = (
+        "CRITICAL" if (crit_count > 0 or risk_score >= 8.0)
+        else "HIGH" if (high_count > 0 or risk_score >= 6.0)
+        else "MEDIUM" if (med_count > 0 or risk_score >= 3.0)
+        else "LOW" if risk_score > 0 else "INFO"
+    )
+
     score_box_data = [[
         Paragraph(
             f"<b>Overall Risk Score: {risk_score}/10.0 ({risk_rating})</b><br/>"
@@ -237,26 +254,12 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
         story.append(Spacer(1, 8))
 
     # 3. Three-Table Executive Findings Layout
-    vulns, hardening, inventory = _bucket_findings(_actionable)
-    inventory = list(_inventory) + list(inventory)
     _counted = vulns + hardening
     crit_count = sum(1 for f in _counted if f.get("severity") == "Critical")
     high_count = sum(1 for f in _counted if f.get("severity") == "High")
     med_count = sum(1 for f in _counted if f.get("severity") == "Medium")
     low_count = sum(1 for f in _counted if f.get("severity") == "Low")
 
-    _counted = list(vulns) + list(hardening)
-    crit_count = sum(1 for f in _counted if f.get("severity") == "Critical")
-    high_count = sum(1 for f in _counted if f.get("severity") == "High")
-    med_count = sum(1 for f in _counted if f.get("severity") == "Medium")
-    low_count = sum(1 for f in _counted if f.get("severity") == "Low")
-    risk_score = round(min(10.0, float(crit_count * 4.0 + high_count * 3.0 + med_count * 1.5 + low_count * 0.5)), 1)
-    risk_rating = (
-        "CRITICAL" if (crit_count > 0 or risk_score >= 8.0)
-        else "HIGH" if (high_count > 0 or risk_score >= 6.0)
-        else "MEDIUM" if (med_count > 0 or risk_score >= 3.0)
-        else "LOW" if risk_score > 0 else "INFO"
-    )
 
     story.extend(_build_findings_table(
         "1. Verified Vulnerabilities",
