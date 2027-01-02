@@ -70,13 +70,20 @@ def _build_findings_table(title, rows, target_url, empty_note, cell_header_style
     ]
 
     if not rows:
+        unresolved_dns = _has_unresolved_dns(findings or [])
+        sev_markup = (
+            "<font color='#b7791f'><b>Inconclusive</b></font>"
+            if unresolved_dns
+            else "<font color='#2f855a'><b>Clean</b></font>"
+        )
+        row_bg = colors.HexColor("#fefcbf") if unresolved_dns else colors.HexColor("#f0fff4")
         table_data.append([
-            Paragraph("<font color='#2f855a'><b>Clean</b></font>", cell_style),
-            Paragraph("Inconclusive<br/><b>DNS Unresolved</b>" if _has_unresolved_dns(findings or []) else "None Identified<br/><b>N/A</b>", cell_style),
+            Paragraph(sev_markup, cell_style),
+            Paragraph("Inconclusive<br/><b>DNS Unresolved</b>" if unresolved_dns else "None Identified<br/><b>N/A</b>", cell_style),
             Paragraph(_xml_escape(_sanitize_pdf_text(target_url)), cell_style),
             Paragraph(_xml_escape(empty_note), cell_style),
         ])
-        table_styles.append(("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#f0fff4")))
+        table_styles.append(("BACKGROUND", (0, 1), (-1, 1), row_bg))
     else:
         for idx, f in enumerate(rows, start=1):
             sev = f.get("severity", "Info")
@@ -119,7 +126,7 @@ def _build_findings_table(title, rows, target_url, empty_note, cell_header_style
             )
             table_data.append([sev_p, vuln_p, ep_p, desc_p])
 
-    tbl = Table(table_data, colWidths=[58, 125, 130, 215], repeatRows=1)
+    tbl = Table(table_data, colWidths=[76, 125, 130, 197], repeatRows=1)
     tbl.setStyle(TableStyle(table_styles))
     elems.append(tbl)
     elems.append(Spacer(1, 10))
@@ -232,17 +239,21 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
         else "LOW" if risk_score > 0 else "INFO"
     )
 
+    unresolved_dns_report = _has_unresolved_dns(findings or [])
+    effective_rating = "INCONCLUSIVE" if unresolved_dns_report else risk_rating
+    banner_bg = colors.HexColor('#fefcbf') if unresolved_dns_report else colors.HexColor('#edf2f7')
+    banner_border = colors.HexColor('#d69e2e') if unresolved_dns_report else colors.HexColor('#cbd5e0')
     score_box_data = [[
         Paragraph(
-            f"<b>Overall Risk Score: {risk_score}/10.0 ({risk_rating})</b><br/>"
+            f"<b>Overall Risk Score: {risk_score}/10.0 ({effective_rating})</b><br/>"
             f"Critical: {crit_count} | High: {high_count} | Medium: {med_count} | Low: {low_count}",
             cell_style,
         )
     ]]
     score_table = Table(score_box_data, colWidths=[550])
     score_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#edf2f7')),
-        ('BOX', (0, 0), (-1, -1), 1, colors.HexColor('#cbd5e0')),
+        ('BACKGROUND', (0, 0), (-1, -1), banner_bg),
+        ('BOX', (0, 0), (-1, -1), 1, banner_border),
         ('PADDING', (0, 0), (-1, -1), 6),
     ]))
     story.append(score_table)
