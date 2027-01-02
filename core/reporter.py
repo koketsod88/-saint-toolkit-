@@ -72,7 +72,7 @@ def _build_findings_table(title, rows, target_url, empty_note, cell_header_style
     if not rows:
         table_data.append([
             Paragraph("<font color='#2f855a'><b>Clean</b></font>", cell_style),
-            Paragraph("None Identified<br/><b>N/A</b>", cell_style),
+            Paragraph("Inconclusive<br/><b>DNS Unresolved</b>" if _has_unresolved_dns(findings) else "None Identified<br/><b>N/A</b>", cell_style),
             Paragraph(_xml_escape(_sanitize_pdf_text(target_url)), cell_style),
             Paragraph(_xml_escape(empty_note), cell_style),
         ])
@@ -134,6 +134,17 @@ def _sanitize_pdf_text(val: object) -> str:
     txt = re.sub(r"\s*\|\s*", " | ", txt)
     txt = txt.replace("`", "")
     return re.sub(r"\s{2,}", " ", txt).strip()
+
+
+def _has_unresolved_dns(findings) -> bool:
+    for f in findings or []:
+        if not isinstance(f, dict):
+            continue
+        cat = str(f.get("category", "")).lower()
+        blob = " ".join(str(f.get(k, "")).lower() for k in ("status", "detail", "description", "impact"))
+        if "dns" in cat and "unresolved" in blob:
+            return True
+    return False
 
 
 def sync_and_generate_report(target_url, findings=None, filename="saint_executive_report.pdf", risk_score=None, risk_rating=None, ai_brief=None):
@@ -265,7 +276,7 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
         "1. Verified Vulnerabilities",
         vulns,
         target_url,
-        "No confirmed exploitable vulnerabilities identified within the scoped assessment.",
+        "Assessment inconclusive: target hostname could not be resolved; no confirmed findings verified." if _has_unresolved_dns(findings) else "No confirmed exploitable vulnerabilities identified within the scoped assessment.",
         cell_header_style,
         cell_style,
         section_heading,
@@ -274,7 +285,7 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
         "2. Hardening & AI-Recon Exposure",
         hardening,
         target_url,
-        "No stack-fingerprinting headers or missing security header baselines detected.",
+        "Assessment inconclusive: transport/header baselines could not be verified due to DNS resolution failure." if _has_unresolved_dns(findings) else "No stack-fingerprinting headers or missing security header baselines detected.",
         cell_header_style,
         cell_style,
         section_heading,

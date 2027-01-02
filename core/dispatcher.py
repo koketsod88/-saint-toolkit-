@@ -154,7 +154,13 @@ def run_unauthenticated_pipeline(target_url, ai_brief=False):
     discovery_findings = discover_hidden_assets(target_url)
     findings.extend(discovery_findings)
 
-    if not findings:
+    dns_unresolved = any(
+        "dns" in str(f.get("category", "")).lower()
+        and ("unresolved" in str(f.get("status", "")).lower() or "unresolved" in str(f.get("detail", "")).lower())
+        for f in findings
+        if isinstance(f, dict)
+    )
+    if not findings and not dns_unresolved:
         findings.append({
             "severity": "Info",
             "category": "Perimeter Posture Verified",
