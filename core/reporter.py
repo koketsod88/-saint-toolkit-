@@ -52,7 +52,7 @@ def _format_evidence(f):
     return "<br/><b>Evidence:</b> " + _xml_escape(" | ".join(parts))
 
 
-def _build_findings_table(title, rows, target_url, empty_note, cell_header_style, cell_style, section_heading):
+def _build_findings_table(title, rows, target_url, empty_note, cell_header_style, cell_style, section_heading, findings=None):
     elems = [Paragraph(title, section_heading)]
     table_data = [[
         Paragraph("Severity", cell_header_style),
