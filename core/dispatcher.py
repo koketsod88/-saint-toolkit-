@@ -122,6 +122,25 @@ def _active_probes_enabled() -> bool:
     return val in {"1", "true", "yes", "on"}
 
 
+
+def _strip_false_clean_on_unresolved_dns(findings):
+    if not isinstance(findings, list):
+        return findings
+    dns_unresolved = any(
+        isinstance(f, dict)
+        and "dns" in str(f.get("category", "")).lower()
+        and "unresolved" in " ".join(
+            str(f.get(k, "")).lower() for k in ("status", "detail", "description", "impact")
+        )
+        for f in findings
+    )
+    if not dns_unresolved:
+        return findings
+    return [
+        f for f in findings
+        if not (isinstance(f, dict) and f.get("category") == "Perimeter Posture Verified")
+    ]
+
 def run_unauthenticated_pipeline(target_url, ai_brief=False):
     active_probes = _active_probes_enabled()
     print(f"\n[+] Executing enterprise unauthenticated VAPT pipeline on {target_url} (active_probes={active_probes})...")
@@ -200,6 +219,7 @@ def run_unauthenticated_pipeline(target_url, ai_brief=False):
         findings=findings,
         chains=corr["chains"],
     ) if ai_brief else None
+    findings = _strip_false_clean_on_unresolved_dns(findings)
     sync_and_generate_report(
         target_url=target_url,
         findings=findings,
