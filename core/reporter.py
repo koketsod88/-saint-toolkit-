@@ -280,7 +280,6 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
         cell_header_style,
         cell_style,
         section_heading,
-    ,
         findings=findings,
     ))
     story.extend(_build_findings_table(
@@ -291,7 +290,6 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
         cell_header_style,
         cell_style,
         section_heading,
-    ,
         findings=findings,
     ))
     story.extend(_build_findings_table(
@@ -302,7 +300,6 @@ def sync_and_generate_report(target_url, findings=None, filename="saint_executiv
         cell_header_style,
         cell_style,
         section_heading,
-    ,
         findings=findings,
     ))
 
