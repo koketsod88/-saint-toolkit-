@@ -136,7 +136,7 @@ def _sanitize_pdf_text(val: object) -> str:
     return re.sub(r"\s{2,}", " ", txt).strip()
 
 
-def _has_unresolved_dns(findings or []) -> bool:
+def _has_unresolved_dns(findings) -> bool:
     for f in findings or []:
         if not isinstance(f, dict):
             continue
